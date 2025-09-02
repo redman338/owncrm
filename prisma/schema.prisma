@@ -1,0 +1,535 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  password      String?
+  emailVerified DateTime?
+  image         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts      Account[]
+  sessions      Session[]
+  transactions  Transaction[]
+  incomeSources IncomeSource[]
+  clients       Client[]
+  properties    Property[]
+  projects      Project[]
+  bankCredits   BankCredit[]
+  canvases      BusinessCanvas[]
+  ideas         EntrepreneurshipIdea[]
+
+  @@map("users")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// Core Financial Entities
+model Category {
+  id           String        @id @default(cuid())
+  name         String        @unique
+  description  String?
+  color        String?
+  isSystem     Boolean       @default(false)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  subcategories Subcategory[]
+  transactions Transaction[]
+
+  @@map("categories")
+}
+
+model Subcategory {
+  id           String        @id @default(cuid())
+  name         String
+  description  String?
+  categoryId   String
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  category     Category      @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+
+  @@unique([name, categoryId])
+  @@map("subcategories")
+}
+
+model IncomeSourceType {
+  id            String         @id @default(cuid())
+  name          String         @unique
+  description   String?
+  template      Json? // Configuration template for this type
+  metrics       Json? // Default metrics to track
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  incomeSources IncomeSource[]
+
+  @@map("income_source_types")
+}
+
+model IncomeSource {
+  id               String           @id @default(cuid())
+  name             String
+  description      String?
+  userId           String
+  typeId           String
+  isActive         Boolean          @default(true)
+  configuration    Json? // Dynamic configuration based on type
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type             IncomeSourceType @relation(fields: [typeId], references: [id])
+  transactions     Transaction[]
+  ventureMetrics   VentureMetric[]
+
+  @@map("income_sources")
+}
+
+model Transaction {
+  id               String          @id @default(cuid())
+  amount           Float
+  currency         String          @default("COP")
+  type             TransactionType
+  description      String
+  date             DateTime
+  userId           String
+  categoryId       String?
+  subcategoryId    String?
+  incomeSourceId   String?
+  clientId         String?
+  propertyId       String?
+  projectId        String?
+  bankCreditId     String?
+  tags             String[]        @default([])
+  receiptUrl       String?
+  isRecurring      Boolean         @default(false)
+  recurringConfig  Json?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  user             User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category         Category?       @relation(fields: [categoryId], references: [id])
+  subcategory      Subcategory?    @relation(fields: [subcategoryId], references: [id])
+  incomeSource     IncomeSource?   @relation(fields: [incomeSourceId], references: [id])
+  client           Client?         @relation(fields: [clientId], references: [id])
+  property         Property?       @relation(fields: [propertyId], references: [id])
+  project          Project?        @relation(fields: [projectId], references: [id])
+  bankCredit       BankCredit?     @relation(fields: [bankCreditId], references: [id])
+
+  @@map("transactions")
+}
+
+enum TransactionType {
+  INCOME
+  EXPENSE
+  TRANSFER
+}
+
+// Business Management Entities
+model Client {
+  id           String        @id @default(cuid())
+  name         String
+  email        String?
+  phone        String?
+  company      String?
+  address      String?
+  userId       String
+  isActive     Boolean       @default(true)
+  notes        String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+  projects     Project[]
+  invoices     InvoiceRecord[]
+
+  @@map("clients")
+}
+
+model Project {
+  id               String        @id @default(cuid())
+  name             String
+  description      String?
+  userId           String
+  clientId         String?
+  status           ProjectStatus @default(PLANNING)
+  startDate        DateTime?
+  endDate          DateTime?
+  estimatedBudget  Decimal?      @db.Decimal(12, 2)
+  actualCost       Decimal?      @db.Decimal(12, 2)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  user             User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  client           Client?       @relation(fields: [clientId], references: [id])
+  transactions     Transaction[]
+  invoices         InvoiceRecord[]
+
+  @@map("projects")
+}
+
+enum ProjectStatus {
+  PLANNING
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+  CANCELLED
+}
+
+model InvoiceRecord {
+  id           String        @id @default(cuid())
+  number       String        @unique
+  clientId     String
+  projectId    String?
+  amount       Decimal       @db.Decimal(12, 2)
+  issueDate    DateTime
+  dueDate      DateTime
+  status       InvoiceStatus @default(PENDING)
+  description  String?
+  paidDate     DateTime?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  client       Client        @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  project      Project?      @relation(fields: [projectId], references: [id])
+
+  @@map("invoice_records")
+}
+
+enum InvoiceStatus {
+  PENDING
+  SENT
+  PAID
+  OVERDUE
+  CANCELLED
+}
+
+// Airbnb Properties Management
+model Property {
+  id           String        @id @default(cuid())
+  name         String
+  address      String
+  userId       String
+  type         PropertyType
+  bedrooms     Int?
+  bathrooms    Int?
+  maxGuests    Int?
+  pricePerNight Decimal?     @db.Decimal(10, 2)
+  isActive     Boolean       @default(true)
+  description  String?
+  amenities    String[]      @default([])
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reservations Reservation[]
+  transactions Transaction[]
+
+  @@map("properties")
+}
+
+enum PropertyType {
+  APARTMENT
+  HOUSE
+  ROOM
+  STUDIO
+  OTHER
+}
+
+model Reservation {
+  id           String            @id @default(cuid())
+  propertyId   String
+  guestName    String
+  guestEmail   String?
+  checkIn      DateTime
+  checkOut     DateTime
+  guests       Int
+  totalAmount  Decimal           @db.Decimal(10, 2)
+  status       ReservationStatus @default(CONFIRMED)
+  platform     String?           @default("Airbnb")
+  notes        String?
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  property     Property          @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@map("reservations")
+}
+
+enum ReservationStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+}
+
+// Bank Credits Management
+model BankCredit {
+  id                String              @id @default(cuid())
+  bankName          String
+  creditType        String
+  initialAmount     Decimal             @db.Decimal(12, 2)
+  currentBalance    Decimal             @db.Decimal(12, 2)
+  currency          String              @default("COP")
+  interestRate      Decimal             @db.Decimal(5, 4) // Annual percentage
+  termMonths        Int
+  monthlyPayment    Decimal             @db.Decimal(10, 2)
+  startDate         DateTime
+  endDate           DateTime
+  userId            String
+  isActive          Boolean             @default(true)
+  description       String?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  user              User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  payments          CreditPayment[]
+  amortization      AmortizationSchedule[]
+  transactions      Transaction[]
+
+  @@map("bank_credits")
+}
+
+model CreditPayment {
+  id             String      @id @default(cuid())
+  bankCreditId   String
+  paymentDate    DateTime
+  amount         Decimal     @db.Decimal(10, 2)
+  principalAmount Decimal    @db.Decimal(10, 2)
+  interestAmount Decimal     @db.Decimal(10, 2)
+  remainingBalance Decimal   @db.Decimal(12, 2)
+  paymentNumber  Int
+  isEarlyPayment Boolean     @default(false)
+  notes          String?
+  createdAt      DateTime    @default(now())
+
+  bankCredit     BankCredit  @relation(fields: [bankCreditId], references: [id], onDelete: Cascade)
+
+  @@map("credit_payments")
+}
+
+model AmortizationSchedule {
+  id               String     @id @default(cuid())
+  bankCreditId     String
+  paymentNumber    Int
+  paymentDate      DateTime
+  beginningBalance Decimal    @db.Decimal(12, 2)
+  monthlyPayment   Decimal    @db.Decimal(10, 2)
+  principalAmount  Decimal    @db.Decimal(10, 2)
+  interestAmount   Decimal    @db.Decimal(10, 2)
+  endingBalance    Decimal    @db.Decimal(12, 2)
+  isPaid           Boolean    @default(false)
+
+  bankCredit       BankCredit @relation(fields: [bankCreditId], references: [id], onDelete: Cascade)
+
+  @@unique([bankCreditId, paymentNumber])
+  @@map("amortization_schedule")
+}
+
+// Business Model Canvas
+model BusinessCanvas {
+  id                   String      @id @default(cuid())
+  name                 String
+  description          String?
+  userId               String
+  version              String      @default("1.0")
+  isTemplate           Boolean     @default(false)
+  industry             String?
+  status               CanvasStatus @default(DRAFT)
+  lastModified         DateTime    @updatedAt
+  createdAt            DateTime    @default(now())
+
+  user                 User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  blocks               CanvasBlock[]
+  projections          FinancialProjection[]
+
+  @@map("business_canvas")
+}
+
+enum CanvasStatus {
+  DRAFT
+  REVIEW
+  VALIDATED
+  IMPLEMENTED
+  ARCHIVED
+}
+
+model CanvasBlock {
+  id               String        @id @default(cuid())
+  canvasId         String
+  blockType        CanvasBlockType
+  content          Json // Flexible content structure
+  position         Int           @default(0)
+  notes            String?
+  lastModified     DateTime      @updatedAt
+  createdAt        DateTime      @default(now())
+
+  canvas           BusinessCanvas @relation(fields: [canvasId], references: [id], onDelete: Cascade)
+
+  @@unique([canvasId, blockType])
+  @@map("canvas_blocks")
+}
+
+enum CanvasBlockType {
+  VALUE_PROPOSITIONS
+  CUSTOMER_SEGMENTS
+  CHANNELS
+  CUSTOMER_RELATIONSHIPS
+  REVENUE_STREAMS
+  KEY_RESOURCES
+  KEY_ACTIVITIES
+  KEY_PARTNERSHIPS
+  COST_STRUCTURE
+}
+
+// Entrepreneurship Management
+model EntrepreneurshipIdea {
+  id               String           @id @default(cuid())
+  name             String
+  description      String
+  userId           String
+  status           IdeaStatus       @default(CONCEPT)
+  priority         Priority         @default(MEDIUM)
+  estimatedInvestment Decimal?      @db.Decimal(12, 2)
+  expectedROI      Decimal?         @db.Decimal(5, 2)
+  targetMarket     String?
+  timeline         Json? // Phases and milestones
+  risks            String[]         @default([])
+  opportunities    String[]         @default([])
+  notes            String?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  metrics          VentureMetric[]
+  projections      FinancialProjection[]
+
+  @@map("entrepreneurship_ideas")
+}
+
+enum IdeaStatus {
+  CONCEPT
+  RESEARCH
+  PLANNING
+  VALIDATION
+  DEVELOPMENT
+  LAUNCHED
+  PAUSED
+  CANCELLED
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+model VentureMetric {
+  id               String            @id @default(cuid())
+  incomeSourceId   String?
+  ideaId           String?
+  metricName       String
+  value            Decimal           @db.Decimal(15, 2)
+  unit             String?
+  date             DateTime
+  notes            String?
+  createdAt        DateTime          @default(now())
+
+  incomeSource     IncomeSource?     @relation(fields: [incomeSourceId], references: [id], onDelete: Cascade)
+  idea             EntrepreneurshipIdea? @relation(fields: [ideaId], references: [id], onDelete: Cascade)
+
+  @@map("venture_metrics")
+}
+
+model FinancialProjection {
+  id               String                 @id @default(cuid())
+  canvasId         String?
+  ideaId           String?
+  projectionType   ProjectionType
+  period           String // e.g., "2024-Q1", "2024-01"
+  revenue          Decimal?               @db.Decimal(15, 2)
+  costs            Decimal?               @db.Decimal(15, 2)
+  profit           Decimal?               @db.Decimal(15, 2)
+  scenario         ProjectionScenario     @default(REALISTIC)
+  assumptions      Json? // Key assumptions
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+
+  canvas           BusinessCanvas?        @relation(fields: [canvasId], references: [id], onDelete: Cascade)
+  idea             EntrepreneurshipIdea?  @relation(fields: [ideaId], references: [id], onDelete: Cascade)
+
+  @@map("financial_projections")
+}
+
+enum ProjectionType {
+  MONTHLY
+  QUARTERLY
+  YEARLY
+}
+
+enum ProjectionScenario {
+  PESSIMISTIC
+  REALISTIC
+  OPTIMISTIC
+}
+
+// Application Settings for configuration
+model AppSetting {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  value       String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("app_settings")
+}
